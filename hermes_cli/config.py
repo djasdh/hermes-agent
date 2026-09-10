@@ -1992,6 +1992,11 @@ DEFAULT_CONFIG = {
     # Web dashboard settings
     "dashboard": {
         "theme": "default",  # Dashboard visual theme: "default", "midnight", "ember", "mono", "cyberpunk", "rose"
+        # Exact browser Origins allowed to open dashboard WebSockets when the
+        # Origin host differs from the server bind host (for example, the
+        # Capacitor Android WebView origin https://localhost). Host-header
+        # validation and WebSocket authentication still apply.
+        "allowed_origins": [],
         # Hide the token/cost analytics surfaces (Analytics page, token bars and
         # cost figures on the Models page) by default.  The numbers shown there
         # are a local debug estimate: they only count successful main-agent

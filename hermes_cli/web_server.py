@@ -14631,6 +14631,10 @@ def _ws_host_origin_reason(ws: "WebSocket") -> Optional[str]:
         # See _ws_host_origin_is_allowed for the full rationale.
         return None
 
+    normalized_origin = _normalize_ws_origin(origin)
+    if normalized_origin in _configured_ws_origins():
+        return None
+
     if not parsed.netloc:
         return f"origin_mismatch origin={origin} bound={bound_host}"
 
@@ -14659,6 +14663,62 @@ def _ws_request_reason(ws: "WebSocket") -> Optional[str]:
 def _ws_request_is_allowed(ws: "WebSocket") -> bool:
     """Return True when the WebSocket upgrade matches dashboard boundaries."""
     return _ws_host_origin_is_allowed(ws) and _ws_client_is_allowed(ws)
+
+
+def _normalize_ws_origin(value: str) -> Optional[str]:
+    """Normalize an HTTP(S) Origin to its scheme and authority."""
+    try:
+        parsed = urllib.parse.urlsplit(value.strip())
+        if (
+            parsed.scheme.lower() not in {"http", "https"}
+            or not parsed.hostname
+            or parsed.username is not None
+            or parsed.password is not None
+            or parsed.path not in {"", "/"}
+            or parsed.query
+            or parsed.fragment
+        ):
+            return None
+        port = parsed.port
+    except (AttributeError, ValueError):
+        return None
+
+    scheme = parsed.scheme.lower()
+    hostname = parsed.hostname.lower()
+    default_port = 80 if scheme == "http" else 443
+    authority = hostname
+    if ":" in hostname and not hostname.startswith("["):
+        authority = f"[{hostname}]"
+    if port is not None and port != default_port:
+        authority = f"{authority}:{port}"
+    return f"{scheme}://{authority}"
+
+
+def _configured_ws_origins() -> set[str]:
+    """Return valid, exact WebSocket Origins from dashboard configuration.
+
+    Origins are deliberately normalized to scheme + authority only. Wildcards,
+    paths, credentials, queries, fragments, and non-HTTP(S) schemes are not
+    accepted, so this setting cannot turn into a broad CORS-style bypass.
+    """
+    try:
+        dashboard = (load_config() or {}).get("dashboard") or {}
+        raw_origins = dashboard.get("allowed_origins", [])
+    except Exception:
+        return set()
+
+    if not isinstance(raw_origins, list):
+        return set()
+
+    origins: set[str] = set()
+    for raw in raw_origins:
+        if not isinstance(raw, str):
+            continue
+        origin = _normalize_ws_origin(raw)
+        if origin is not None:
+            origins.add(origin)
+
+    return origins
 
 
 def _ws_auth_mode() -> str:

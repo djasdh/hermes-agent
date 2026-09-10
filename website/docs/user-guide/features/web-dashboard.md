@@ -910,6 +910,31 @@ Validation rejects values without `http://` / `https://` scheme, without a host,
 
 > **Note:** `public_url` overrides the OAuth callback URL only. The `Secure` cookie flag is still controlled by `request.url.scheme` (X-Forwarded-Proto under proxy_headers), so an `http://` `public_url` on a TLS-terminated public deploy will produce non-Secure cookies. This is an operator footgun — pair `public_url` with proper TLS termination upstream.
 
+### WebSocket Origins for native clients
+
+Dashboard WebSocket routes validate the browser `Origin` header to prevent DNS
+rebinding. Native shells such as Capacitor load their bundled UI from a local
+origin, so an Android app may send `Origin: https://localhost` while connecting
+to a remote HTTPS dashboard.
+
+Add the native origin as an exact allowlist entry:
+
+```yaml
+dashboard:
+  allowed_origins:
+    - "https://localhost"
+```
+
+This setting does not disable the security checks. The WebSocket `Host` header
+must still target the bound/public dashboard host, and the connection must
+still present a valid session cookie plus a single-use `ws-ticket`. Do not use
+`*`; wildcard entries are ignored. If the app is configured with
+`androidScheme: "http"`, use `http://localhost` instead. If it uses
+`androidScheme: "https"`, use `https://localhost`.
+
+After changing `config.yaml`, restart the dashboard process so the new setting
+is loaded.
+
 ### OAuth flow
 
 The provider implements the [Nous Portal OAuth contract v1](https://github.com/NousResearch/nous-account-service/blob/main/docs/agent-dashboard-oauth-contract.md) — authorization-code grant with PKCE (S256):

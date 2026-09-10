@@ -151,6 +151,15 @@ class TestHostHeaderMiddleware:
 class TestWebSocketHostOriginGuard:
     """WebSocket upgrades must enforce the same dashboard boundary as HTTP."""
 
+    @staticmethod
+    def _origin_ws(*, host: str, origin: str):
+        from types import SimpleNamespace
+
+        return SimpleNamespace(
+            headers={"host": host, "origin": origin},
+            client=SimpleNamespace(host="127.0.0.1"),
+        )
+
     def test_rebinding_websocket_host_is_rejected(self, monkeypatch):
         from fastapi.testclient import TestClient
         from starlette.websockets import WebSocketDisconnect
@@ -212,6 +221,87 @@ class TestWebSocketHostOriginGuard:
             headers={
                 "Host": "localhost:9119",
                 "Origin": "http://localhost:9119",
+            },
+        ):
+            pass
+
+    def test_configured_origin_allowlist_accepts_capacitor_origin(self, monkeypatch):
+        import hermes_cli.web_server as ws
+
+        monkeypatch.setattr(ws.app.state, "bound_host", "gateway.internal", raising=False)
+        monkeypatch.setattr(
+            ws,
+            "load_config",
+            lambda: {"dashboard": {"allowed_origins": ["http://localhost"]}},
+        )
+
+        request = self._origin_ws(host="gateway.internal:9119", origin="http://localhost")
+
+        assert ws._ws_host_origin_reason(request) is None
+
+    def test_configured_origin_allowlist_rejects_unlisted_origin(self, monkeypatch):
+        import hermes_cli.web_server as ws
+
+        monkeypatch.setattr(ws.app.state, "bound_host", "gateway.internal", raising=False)
+        monkeypatch.setattr(
+            ws,
+            "load_config",
+            lambda: {"dashboard": {"allowed_origins": ["http://localhost"]}},
+        )
+
+        request = self._origin_ws(host="gateway.internal:9119", origin="https://evil.example")
+
+        assert ws._ws_host_origin_reason(request).startswith("origin_mismatch")
+
+    def test_origin_allowlist_does_not_treat_wildcard_as_exact_origin(self, monkeypatch):
+        import hermes_cli.web_server as ws
+
+        monkeypatch.setattr(ws.app.state, "bound_host", "gateway.internal", raising=False)
+        monkeypatch.setattr(
+            ws,
+            "load_config",
+            lambda: {"dashboard": {"allowed_origins": ["*"]}},
+        )
+
+        request = self._origin_ws(host="gateway.internal:9119", origin="http://localhost")
+
+        assert ws._ws_host_origin_reason(request).startswith("origin_mismatch")
+
+    def test_origin_allowlist_normalizes_default_port_and_case(self, monkeypatch):
+        import hermes_cli.web_server as ws
+
+        monkeypatch.setattr(ws.app.state, "bound_host", "gateway.internal", raising=False)
+        monkeypatch.setattr(
+            ws,
+            "load_config",
+            lambda: {"dashboard": {"allowed_origins": ["HTTPS://LOCALHOST:443/"]}},
+        )
+
+        request = self._origin_ws(host="gateway.internal:9119", origin="https://localhost")
+
+        assert ws._ws_host_origin_reason(request) is None
+
+    def test_configured_origin_allowlist_applies_to_websocket_route(self, monkeypatch):
+        from fastapi.testclient import TestClient
+
+        import hermes_cli.web_server as ws
+
+        monkeypatch.setattr(ws.app.state, "bound_host", "gateway.internal", raising=False)
+        monkeypatch.setattr(ws.app.state, "auth_required", False, raising=False)
+        monkeypatch.setattr(ws, "_DASHBOARD_EMBEDDED_CHAT_ENABLED", True)
+        monkeypatch.setattr(
+            ws,
+            "load_config",
+            lambda: {"dashboard": {"allowed_origins": ["https://localhost"]}},
+        )
+
+        client = TestClient(ws.app)
+        url = f"/api/events?token={ws._SESSION_TOKEN}&channel=capacitor-test"
+        with client.websocket_connect(
+            url,
+            headers={
+                "Host": "gateway.internal:9119",
+                "Origin": "https://localhost",
             },
         ):
             pass
