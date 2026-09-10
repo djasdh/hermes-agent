@@ -24844,7 +24844,16 @@ class GatewayRunner(GatewayAuthorizationMixin, GatewayKanbanWatchersMixin, Gatew
         _buffer_only = False
         if source.platform == Platform.MATRIX:
             _effective_cursor = ""
-            _buffer_only = True
+            # Matrix clients support progressive edits via m.replace. Keep the cursor
+            # suppressed to avoid tofu/white-box artifacts, but allow live streaming edits.
+            # Buffered mode can still be opted into via matrix.buffer_only / MATRIX_BUFFER_ONLY.
+            _matrix_cfg = getattr(self.config, "platforms", {}).get(Platform.MATRIX, None)
+            _matrix_extra = getattr(_matrix_cfg, "extra", {}) if _matrix_cfg else {}
+            _buffer_only = bool(
+                _matrix_extra.get("buffer_only", False)
+                or getattr(scfg, "buffer_only", False)
+                or (os.getenv("MATRIX_BUFFER_ONLY", "").lower() in ("true", "1", "yes"))
+            )
         # Fresh-final applies to Telegram only — other
         # platforms either edit in place cheaply (Discord,
         # Slack) or don't have the timestamp-on-edit /
